@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccessEventType {
+  // User was granted access to a specific project.
+  GRANTED
+  // User access to a specific project was revoked.
+  REVOKED
+}
+
+// Global Cerebras identity.
+// A user can participate in multiple projects over time.
+model User {
+  id                   String             @id @default(uuid())
+  email                String             @unique
+  fullName             String?
+  cerebrasUsername     String             @unique
+  vpnPasswordEncrypted String
+  isActive             Boolean            @default(true)
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  accessEvents         ProjectAccessEvent[]
+}
+
+// Project metadata.
+// userNodeAddress is a free-form address token (not restricted to IP format).
+model Project {
+  id              String               @id @default(uuid())
+  key             String               @unique
+  name            String
+  userNodeAddress String
+  isActive        Boolean              @default(true)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  accessEvents    ProjectAccessEvent[]
+}
+
+// Immutable audit/event stream linking users and projects.
+// Access state can be reconstructed by replaying GRANTED/REVOKED events by occurredAt.
+model ProjectAccessEvent {
+  id          String          @id @default(uuid())
+  userId      String
+  projectId   String
+  eventType   AccessEventType
+  reason      String?
+  occurredAt  DateTime        @default(now())
+  createdBy   String
+  createdAt   DateTime        @default(now())
+
+  user        User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  project     Project         @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  // Query helpers for common history lookups.
+  @@index([userId, occurredAt])
+  @@index([projectId, occurredAt])
+  @@index([userId, projectId, occurredAt])
+}
